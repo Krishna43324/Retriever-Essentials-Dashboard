@@ -13,15 +13,16 @@ curr_file = Path(__file__).resolve()
 project_root = curr_file.parent.parent
 frontend_dir = project_root / "frontend"
 
-# Load local development settings when a .env file exists. Docker Compose
-# provides the same variables directly through the container environment.
-# This must run BEFORE importing modules that read the environment.
+# Load environment variables before importing backend modules
 load_dotenv(project_root / ".env")
 
 import database  # noqa: E402
 from CSV_uploader import CSVUploader  # noqa: E402
 from CSV_validator import CSV_validator  # noqa: E402
 from user import User  # noqa: E402
+
+# Import the chart generator to process chart data
+from chart_generator import ChartGenerator  # noqa: E402
 
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", project_root / "uploads"))
 
@@ -263,32 +264,211 @@ def deleteData(user):
 @app.route("/create-chart", methods=["POST"])
 @api_login_required()
 def retrieveDataSet(user):
-    data = request.get_json(silent=True) or {}
-    dataset_name = (data.get("datasetName") or "").strip()
 
-    if data.get("action") != "get_columns":
-        return jsonify(success=False, message="Unknown chart action."), 400
-    if not dataset_name:
-        return jsonify(success=False, message="Choose a dataset."), 400
+    # Retrieve the JSON data sent from the frontend
+    data = request.get_json(silent=True)
+
+    # Make sure the request contains a valid JSON object
+    if not isinstance(data, dict):
+        return jsonify(
+            success=False,
+            message="Invalid chart request."
+        ), 400
+
+    # Retrieve the requested action
+    action = data.get("action")
+
+    # Retrieve the selected dataset name
+    dataset_name = data.get("datasetName")
+
+    # Check whether the requested action is supported
+    if action not in ["get_columns", "generate_chart"]:
+        return jsonify(
+            success=False,
+            message="Unknown chart action."
+        ), 400
+
+    # Check whether the user selected a valid dataset name
+    if not isinstance(dataset_name, str) or not dataset_name.strip():
+        return jsonify(
+            success=False,
+            message="Choose a dataset."
+        ), 400
+
+    # Remove unnecessary spaces from the dataset name
+    dataset_name = dataset_name.strip()
 
     try:
+
+        # Retrieve the selected dataset information from MySQL
         record = database.get_csv_by_dataset_name(dataset_name)
+
+        # Check whether the selected dataset exists
         if record is None:
-            return jsonify(success=False, message="Dataset not found."), 404
+            return jsonify(
+                success=False,
+                message="Dataset not found."
+            ), 404
 
-        with open(record["file_path"], newline="", encoding="utf-8-sig") as csv_file:
-            columns = next(csv.reader(csv_file), [])
+        # Create a ChartGenerator object
+        chart_generator = ChartGenerator()
 
-        return jsonify(success=True, columns=columns)
+        # Retrieve the CSV file location
+        file_path = record["file_path"]
 
+        # ACTION 1: Retrieve available columns
+        if action == "get_columns":
+
+            # Retrieve all column names from the CSV file
+            columns = chart_generator.get_columns(file_path)
+
+            # Retrieve columns that contain numerical data
+            numeric_columns = chart_generator.get_numeric_columns(file_path)
+
+            # Return the available columns to the frontend
+            return jsonify(
+                success=True,
+                columns=columns,
+                numeric_columns=numeric_columns
+            )
+
+        # ACTION 2: Generate chart data
+        elif action == "generate_chart":
+
+            # Retrieve the chart name entered by the user
+            chart_name = data.get("chartName")
+
+            # Retrieve the selected chart type
+            chart_type = data.get("chartType")
+
+            # Retrieve the selected aggregation method
+            aggregation = data.get("aggregation")
+
+            # Retrieve the selected grouping column
+            group_column = data.get("groupColumn")
+
+            # Retrieve the selected numerical columns
+            numeric_columns = data.get("numericColumns", [])
+
+            # Check whether the user entered a chart name
+            if not isinstance(chart_name, str) or not chart_name.strip():
+                return jsonify(
+                    success=False,
+                    message="Enter a chart name."
+                ), 400
+
+            # Remove unnecessary spaces from the chart name
+            chart_name = chart_name.strip()
+
+            # Check whether the selected chart type is supported
+            if chart_type not in ["bar", "line", "pie"]:
+                return jsonify(
+                    success=False,
+                    message="Invalid chart type."
+                ), 400
+
+            # Check whether the aggregation method is supported
+            if aggregation not in ["sum", "average", "count", "min", "max"]:
+                return jsonify(
+                    success=False,
+                    message="Invalid aggregation method."
+                ), 400
+
+            # Allow the user to generate a chart without grouping
+            if group_column == "":
+                group_column = None
+
+            # Check whether the grouping column has a valid format
+            if group_column is not None and not isinstance(group_column, str):
+                return jsonify(
+                    success=False,
+                    message="Invalid grouping column."
+                ), 400
+
+            # Check whether numerical columns were provided as a list
+            if not isinstance(numeric_columns, list):
+                return jsonify(
+                    success=False,
+                    message="Invalid numerical column selection."
+                ), 400
+
+            # Make sure every selected column is a string
+            if any(not isinstance(column, str) for column in numeric_columns):
+                return jsonify(
+                    success=False,
+                    message="Invalid numerical column selection."
+                ), 400
+
+            # Count does not require any numerical columns
+            if aggregation == "count":
+                numeric_columns = []
+
+            # Other operations require at least one numerical column
+            elif not numeric_columns:
+                return jsonify(
+                    success=False,
+                    message="Select at least one numerical column."
+                ), 400
+
+            # Pie charts only support one numerical dataset
+            if chart_type == "pie" and len(numeric_columns) > 1:
+                return jsonify(
+                    success=False,
+                    message="Pie charts only support one numerical column."
+                ), 400
+
+            # Generate the chart data using the backend chart generator
+            chart_data = chart_generator.generate_chart_data(
+                file_path=file_path,
+                group_column=group_column,
+                numeric_columns=numeric_columns,
+                aggregation=aggregation
+            )
+
+            # Prevent negative values from being displayed in pie charts
+            if chart_type == "pie":
+                for dataset in chart_data["datasets"]:
+                    for value in dataset["data"]:
+                        if value is not None and value < 0:
+                            return jsonify(
+                                success=False,
+                                message="Pie charts cannot contain negative values."
+                            ), 400
+
+            # Return the chart configuration and calculated data
+            return jsonify(
+                success=True,
+                chart_name=chart_name,
+                chart_type=chart_type,
+                aggregation=aggregation,
+                labels=chart_data["labels"],
+                datasets=chart_data["datasets"]
+            )
+
+    # Handle errors related to the database
     except Error:
-        app.logger.exception("Database error loading dataset columns")
-        return jsonify(success=False, message="Database error loading the dataset."), 500
+        app.logger.exception("Database error loading dataset")
+
+        return jsonify(
+            success=False,
+            message="Database error loading the dataset."
+        ), 500
+
+    # Handle errors related to reading the CSV file
     except (OSError, UnicodeError, csv.Error):
-        app.logger.exception("Could not read dataset columns")
-        return jsonify(success=False, message="Could not read the dataset file."), 500
+        app.logger.exception("Could not read dataset file")
 
+        return jsonify(
+            success=False,
+            message="Could not read the dataset file."
+        ), 500
 
+    # Handle invalid chart configurations or calculation errors
+    except ValueError as error:
+        return jsonify(
+            success=False,
+            message=str(error)
+        ), 400
 
 @app.route("/datasets", methods=["GET"])
 @api_login_required()
