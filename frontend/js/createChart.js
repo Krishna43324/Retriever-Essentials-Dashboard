@@ -16,11 +16,21 @@ let numericDropdownCounter = 0;
 // Keep track of dataset loading requests
 let datasetRequestId = 0;
 
+// Store the current chart so it can be replaced when generating a new chart
+let chartInstance = null;
+
+// Track whether a chart generation request is currently running
+let chartGenerating = false;
+
 // Initialize the Create Chart page
 document.addEventListener("DOMContentLoaded", function () {
 
     // Load the available datasets
     loadDatasets();
+
+    // Generate a chart when the user clicks the Generate Chart button
+    document.getElementById("generateChartButton")
+        .addEventListener("click", generateChart);
 
     // Reset chart options when the selected dataset changes
     document.getElementById("datasetName")
@@ -434,12 +444,12 @@ function updateGenerateButton() {
             new Set(selectedColumns).size === selectedColumns.length;
     }
 
-    // Keep chart generation disabled until Flask is connected
-    button.disabled = true;
+    // Enable the button when the chart configuration is valid
+    button.disabled = !validSelection || chartGenerating;
 
-    // Display the configuration status
+    // Display a message when the user is ready to generate a chart
     status.textContent = validSelection
-        ? "Chart configuration complete. Backend integration pending."
+        ? "Chart configuration complete. Ready to generate chart."
         : "";
 }
 
@@ -509,4 +519,250 @@ function resetChartOptions() {
     document.getElementById("datasetStatus").textContent = "";
     document.getElementById("chartStatus").textContent = "";
     document.getElementById("saveChartStatus").textContent = "";
+
+    // Destroy the previous chart when the selected dataset changes
+    if (chartInstance !== null) {
+        chartInstance.destroy();
+        chartInstance = null;
+    }
 }
+
+// Send the selected chart configuration to Flask
+async function generateChart() {
+
+    // Prevent multiple chart generation requests at the same time
+    if (chartGenerating) {
+        return;
+    }
+
+    // Retrieve the selected dataset name
+    const datasetName = document.getElementById("datasetName").value;
+
+    // Retrieve the chart name entered by the user
+    const chartName = document.getElementById("chartName").value.trim();
+
+    // Retrieve the selected aggregation method
+    const aggregation = document.getElementById("aggregation").value;
+
+    // Retrieve the selected grouping column
+    const groupColumn = document.getElementById("columnDropdown").value;
+
+    // Retrieve the selected chart type
+    const chartType = document.getElementById("chartType").value;
+
+    // Retrieve the selected numerical columns
+    const numericColumns = aggregation === "count"
+        ? []
+        : getSelectedNumericColumns();
+
+    // Retrieve the elements used to display the chart status
+    const status = document.getElementById("chartStatus");
+    const button = document.getElementById("generateChartButton");
+    const chartContainer = document.getElementById("chartContainer");
+
+    // Remember which dataset this request belongs to
+    const requestId = datasetRequestId;
+
+    // Prevent the user from submitting another request
+    chartGenerating = true;
+    button.disabled = true;
+
+    // Hide the previous chart while generating a new chart
+    chartContainer.style.display = "none";
+
+    // Keep the save button disabled until database integration is complete
+    document.getElementById("saveChartButton").disabled = true;
+
+    // Inform the user that the chart is being generated
+    status.textContent = "Generating chart...";
+
+    try {
+
+        // Send the chart configuration to the Flask backend
+        const response = await fetch("/create-chart", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                action: "generate_chart",
+                datasetName: datasetName,
+                chartName: chartName,
+                chartType: chartType,
+                aggregation: aggregation,
+                groupColumn: groupColumn,
+                numericColumns: numericColumns
+            })
+        });
+
+        // Convert the Flask response into a JavaScript object
+        const data = await response.json();
+
+        // Ignore the response if the selected dataset has changed
+        if (requestId !== datasetRequestId) {
+            return;
+        }
+
+        // Check whether the backend successfully generated the chart
+        if (!response.ok || !data.success) {
+            throw new Error(
+                data.message || "Unable to generate chart."
+            );
+        }
+
+        // Display the chart using the data returned by Flask
+        renderChart(data);
+
+        // Inform the user that the chart was generated successfully
+        status.textContent = "Chart generated successfully.";
+
+    } catch (error) {
+
+        // Ignore errors from an outdated dataset request
+        if (requestId !== datasetRequestId) {
+            return;
+        }
+
+        // Display an error message if chart generation fails
+        status.textContent = error.message;
+
+        // Display additional error information in the browser console
+        console.error("Chart generation failed:", error);
+
+    } finally {
+
+        // Allow the user to generate another chart
+        chartGenerating = false;
+
+        // Recheck the current chart configuration
+        const previousStatus = status.textContent;
+
+        updateGenerateButton();
+
+        // Preserve the result message for the current request
+        if (requestId === datasetRequestId) {
+            status.textContent = previousStatus;
+        }
+    }
+}
+
+// Display the generated chart using Chart.js
+function renderChart(data) {
+
+    // Retrieve the container used to display the chart
+    const chartContainer = document.getElementById("chartContainer");
+
+    // Retrieve the canvas where the chart will be drawn
+    const canvas = document.getElementById("generatedChart");
+
+    // Check whether the Chart.js library was loaded
+    if (typeof Chart === "undefined") {
+        throw new Error("Chart.js could not be loaded.");
+    }
+
+    // Destroy the previous chart before creating a new one
+    if (chartInstance !== null) {
+        chartInstance.destroy();
+        chartInstance = null;
+    }
+
+    // Define colors for different numerical datasets
+    const colors = [
+        "#FFB81C",
+        "#3498DB",
+        "#2ECC71",
+        "#E74C3C",
+        "#9B59B6",
+        "#1ABC9C",
+        "#34495E",
+        "#E67E22"
+    ];
+
+    // Prepare each dataset returned by the Flask backend
+    const datasets = data.datasets.map((dataset, index) => {
+
+        // Select a color for the current numerical dataset
+        const color = colors[index % colors.length];
+
+        // Return the dataset with additional chart styling
+        return {
+            label: dataset.label,
+            data: dataset.data,
+
+            // Give each pie chart category a different color
+            backgroundColor: data.chart_type === "pie"
+                ? data.labels.map((label, i) => colors[i % colors.length])
+                : color,
+
+            // Set the border color of the dataset
+            borderColor: data.chart_type === "pie"
+                ? "#FFFFFF"
+                : color,
+
+            borderWidth: 2,
+
+            // Do not fill the area underneath line charts
+            fill: false,
+
+            // Keep missing values as gaps in line charts
+            spanGaps: false
+        };
+    });
+
+    // Make the chart container visible before rendering
+    chartContainer.hidden = false;
+    chartContainer.style.display = "block";
+
+    // Configure the chart options
+    const options = {
+        responsive: true,
+        maintainAspectRatio: false,
+
+        plugins: {
+
+            // Display the chart name above the chart
+            title: {
+                display: true,
+                text: data.chart_name,
+                font: {
+                    size: 18
+                }
+            },
+
+            // Display the names of the numerical datasets
+            legend: {
+                display: true,
+                position: "bottom"
+            }
+        }
+    };
+
+    // Configure the axes for bar and line charts
+    if (data.chart_type !== "pie") {
+
+        options.scales = {
+            x: {
+                ticks: {
+                    autoSkip: true
+                }
+            },
+
+            y: {
+                beginAtZero: true
+            }
+        };
+    }
+
+    // Create the chart using the data returned by Flask
+    chartInstance = new Chart(canvas, {
+        type: data.chart_type,
+
+        data: {
+            labels: data.labels,
+            datasets: datasets
+        },
+
+        options: options
+    });
+}
+
