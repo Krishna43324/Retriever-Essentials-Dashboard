@@ -694,3 +694,58 @@ body.dashboard-page {
 /* Department slides have four charts: show them as a 2 x 2 grid */
 .dashboard-page .charts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 800px) { .dashboard-page .charts.two { grid-template-columns: 1fr; } }
+
+/* ---------- Custom Chart Deletion ---------- */
+
+/* Position the chart title and delete button on the same row */
+.dashboard-page .custom-chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+/* Allow long chart titles to wrap */
+.dashboard-page .custom-chart-header h2 {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Style the delete button */
+.dashboard-page .delete-chart-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #8a8d91;
+    font-size: 24px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+}
+
+/* Highlight the button when the user hovers over it */
+.dashboard-page .delete-chart-button:hover {
+    background: #fee2e2;
+    color: #dc2626;
+}
+
+/* Disable the button while the chart is being deleted */
+.dashboard-page .delete-chart-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Display a focus indicator for keyboard navigation */
+.dashboard-page .delete-chart-button:focus-visible {
+    outline: 2px solid #dc2626;
+    outline-offset: 2px;
+}

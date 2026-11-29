@@ -7,6 +7,7 @@ with a local MySQL server and with the MySQL service in Docker Compose.
  
 import os
 import time
+import json
 from typing import Any, Optional
  
 import mysql.connector
@@ -186,4 +187,210 @@ def insert_csv_file(dataset_name: str, file_name: str, file_path: str,
  
 def delete_csv_file(csv_id: int) -> None:
     _run("DELETE FROM csv_files WHERE csv_id = %s", (csv_id,), commit=True)
- 
+
+def save_chart(
+    csv_id: int,
+    dep_id: int,
+    created_by: int,
+    chart_name: str,
+    chart_type: str,
+    aggregation: str,
+    group_column: Optional[str],
+    numeric_columns: list,
+    visibility: str = "shared") -> int:
+    """
+    Save a chart configuration and associate it with a CSV dataset.
+
+    Return the figure ID of the newly created chart.
+    Both records must be saved successfully before committing.
+    """
+
+    # Initialize the database connection and cursor
+    connection = None
+    cursor = None
+
+    try:
+        # Open a connection to the MySQL database
+        connection = get_db_connection()
+
+        # Create a cursor to execute SQL queries
+        cursor = connection.cursor()
+
+        # Start a transaction for saving the chart
+        connection.start_transaction()
+
+        # Convert the selected numerical columns into JSON
+        numeric_columns_json = json.dumps(numeric_columns)
+
+        # Create the query for saving the chart configuration
+        figure_query = """
+            INSERT INTO figures (
+                dep_id,
+                created_by,
+                chart_name,
+                chart_type,
+                aggregation,
+                group_column,
+                numeric_columns,
+                visibility
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """
+
+        # Store the values that will be inserted into the table
+        figure_values = (
+            dep_id,
+            created_by,
+            chart_name,
+            chart_type,
+            aggregation,
+            group_column,
+            numeric_columns_json,
+            visibility
+        )
+
+        # Insert the chart configuration into the figures table
+        cursor.execute(figure_query, figure_values)
+
+        # Retrieve the ID of the newly created chart
+        figure_id = cursor.lastrowid
+
+        # Create the query for connecting the chart to its dataset
+        dataset_query = """
+            INSERT INTO figure_datasets (
+                figure_id,
+                csv_id
+            )
+            VALUES (%s, %s)
+        """
+
+        # Associate the newly created chart with its CSV dataset
+        cursor.execute(dataset_query, (figure_id, csv_id))
+
+        # Save both changes permanently to the database
+        connection.commit()
+
+        # Return the ID of the newly created chart
+        return figure_id
+
+    except Exception:
+
+        # Undo the database changes if either query fails
+        if connection is not None:
+            connection.rollback()
+
+        # Pass the error back to the function that called save_chart
+        raise
+
+    finally:
+
+        # Close the cursor after completing the database operations
+        if cursor is not None:
+            cursor.close()
+
+        # Close the database connection
+        if connection is not None:
+            connection.close()
+
+def get_saved_charts() -> list:
+    """
+    Retrieve all saved charts and their associated datasets.
+
+    Currently, all authenticated users can access all saved charts.
+    """
+
+    # Create a query to retrieve chart configurations
+    query = """
+        SELECT
+            f.figure_id,
+            f.dep_id,
+            f.created_by,
+            f.chart_name,
+            f.chart_type,
+            f.aggregation,
+            f.group_column,
+            f.numeric_columns,
+            f.visibility,
+            f.caption,
+            f.date_created,
+            f.location_x,
+            f.location_y,
+            f.x_axis_label,
+            f.y_axis_label,
+            c.csv_id,
+            c.dataset_name,
+            c.file_path
+
+        FROM figures AS f
+
+        JOIN figure_datasets AS fd
+            ON f.figure_id = fd.figure_id
+
+        JOIN csv_files AS c
+            ON fd.csv_id = c.csv_id
+
+        ORDER BY f.date_created DESC, f.figure_id DESC
+    """
+
+    # Execute the query and retrieve all saved charts
+    charts = _run(query, fetch="all")
+
+    # Loop through each saved chart
+    for chart in charts:
+
+        # Retrieve the numerical columns stored in JSON format
+        numeric_columns = chart["numeric_columns"]
+
+        # Convert the JSON string back into a Python list
+        if isinstance(numeric_columns, str):
+            chart["numeric_columns"] = json.loads(numeric_columns)
+
+    # Return all saved chart configurations
+    return charts
+
+# Delete a saved chart from the database
+def delete_chart(figure_id: int) -> bool:
+
+    # Establish a connection to the database
+    connection = get_db_connection()
+
+    # Create a cursor to execute SQL queries
+    cursor = connection.cursor()
+
+    try:
+
+        # Create the SQL query to delete the selected chart
+        query = """
+            DELETE FROM figures
+            WHERE figure_id = %s
+        """
+
+        # Execute the query using the chart's unique ID
+        cursor.execute(query, (figure_id,))
+
+        # Check whether a chart was successfully deleted
+        deleted = cursor.rowcount > 0
+
+        # Save the changes to the database
+        connection.commit()
+
+        # Return whether the chart was deleted
+        return deleted
+
+    except Exception:
+
+        # Undo the changes if an error occurs
+        connection.rollback()
+
+        # Return the error to the calling function
+        raise
+
+    finally:
+
+        # Close the cursor
+        cursor.close()
+
+        # Close the database connection
+        connection.close()
+
+        
