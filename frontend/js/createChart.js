@@ -22,6 +22,15 @@ let chartInstance = null;
 // Track whether a chart generation request is currently running
 let chartGenerating = false;
 
+// Store the configuration of the successfully generated chart
+let generatedChartConfig = null;
+
+// Track whether a chart is currently being saved
+let chartSaving = false;
+
+// Track changes to the chart configuration
+let chartConfigVersion = 0;
+
 // Initialize the Create Chart page
 document.addEventListener("DOMContentLoaded", function () {
 
@@ -31,6 +40,10 @@ document.addEventListener("DOMContentLoaded", function () {
     // Generate a chart when the user clicks the Generate Chart button
     document.getElementById("generateChartButton")
         .addEventListener("click", generateChart);
+
+    // Save the generated chart when the user clicks Add to Dashboard
+    document.getElementById("saveChartButton")
+        .addEventListener("click", saveChart);
 
     // Reset chart options when the selected dataset changes
     document.getElementById("datasetName")
@@ -213,10 +226,9 @@ function populateColumns(columns, numericColumns) {
         );
     });
 
-    // Store the numerical columns returned by the backend
-    // Temporarily use all columns until numerical detection is connected
-    availableNumericColumns = numericColumns ?? columns;
-
+    // Store only the numerical columns returned by the backend
+    availableNumericColumns = numericColumns ?? [];
+    
     // Remove duplicate column names
     availableNumericColumns = [...new Set(availableNumericColumns)];
 
@@ -390,8 +402,31 @@ function updateAggregationFields() {
     updateGenerateButton();
 }
 
-// Check whether the chart configuration is complete
-function updateGenerateButton() {
+// Invalidate the previously generated chart
+function invalidateGeneratedChart() {
+
+    // Record that the chart configuration has changed
+    chartConfigVersion++;
+
+    // Clear the previously generated configuration
+    generatedChartConfig = null;
+
+    // Disable the save button until another chart is generated
+    document.getElementById("saveChartButton").disabled = true;
+
+    // Clear the previous saving status
+    document.getElementById("saveChartStatus").textContent = "";
+
+    // Hide the outdated chart preview
+    document.getElementById("chartContainer").style.display = "none";
+}
+
+function updateGenerateButton(invalidate = true) {
+
+    // Invalidate the previous chart only when necessary
+    if (invalidate) {
+        invalidateGeneratedChart();
+    }
 
     // Retrieve the chart name
     const chartName = document.getElementById("chartName").value.trim();
@@ -444,8 +479,8 @@ function updateGenerateButton() {
             new Set(selectedColumns).size === selectedColumns.length;
     }
 
-    // Enable the button when the chart configuration is valid
-    button.disabled = !validSelection || chartGenerating;
+    // Disable generation while generating or saving a chart
+    button.disabled = !validSelection || chartGenerating || chartSaving;
 
     // Display a message when the user is ready to generate a chart
     status.textContent = validSelection
@@ -455,6 +490,8 @@ function updateGenerateButton() {
 
 // Reset the chart configuration
 function resetChartOptions() {
+    // Clear the previously generated chart configuration
+    invalidateGeneratedChart();
 
     // Invalidate previous dataset loading requests
     datasetRequestId++;
@@ -530,15 +567,18 @@ function resetChartOptions() {
 // Send the selected chart configuration to Flask
 async function generateChart() {
 
-    // Prevent multiple chart generation requests at the same time
-    if (chartGenerating) {
+    // Prevent multiple requests at the same time
+    if (chartGenerating || chartSaving) {
         return;
     }
+
+    // Clear the previously generated chart
+    invalidateGeneratedChart();
 
     // Retrieve the selected dataset name
     const datasetName = document.getElementById("datasetName").value;
 
-    // Retrieve the chart name entered by the user
+    // Retrieve the chart name
     const chartName = document.getElementById("chartName").value.trim();
 
     // Retrieve the selected aggregation method
@@ -555,92 +595,115 @@ async function generateChart() {
         ? []
         : getSelectedNumericColumns();
 
+    // Store the configuration being used to generate the chart
+    const config = {
+        datasetName: datasetName,
+        chartName: chartName,
+        chartType: chartType,
+        aggregation: aggregation,
+        groupColumn: groupColumn,
+        numericColumns: numericColumns
+    };
+
     // Retrieve the elements used to display the chart status
     const status = document.getElementById("chartStatus");
     const button = document.getElementById("generateChartButton");
+    const saveButton = document.getElementById("saveChartButton");
     const chartContainer = document.getElementById("chartContainer");
 
     // Remember which dataset this request belongs to
     const requestId = datasetRequestId;
 
-    // Prevent the user from submitting another request
+    // Remember the current version of the chart configuration
+    const configVersion = chartConfigVersion;
+
+    // Prevent another chart generation request
     chartGenerating = true;
     button.disabled = true;
 
-    // Hide the previous chart while generating a new chart
+    // Hide the previous chart
     chartContainer.style.display = "none";
 
-    // Keep the save button disabled until database integration is complete
-    document.getElementById("saveChartButton").disabled = true;
+    // Disable the save button while generating
+    saveButton.disabled = true;
 
     // Inform the user that the chart is being generated
     status.textContent = "Generating chart...";
 
     try {
 
-        // Send the chart configuration to the Flask backend
+        // Send the chart configuration to Flask
         const response = await fetch("/create-chart", {
             method: "POST",
+
             headers: {
                 "Content-Type": "application/json"
             },
+
             body: JSON.stringify({
                 action: "generate_chart",
-                datasetName: datasetName,
-                chartName: chartName,
-                chartType: chartType,
-                aggregation: aggregation,
-                groupColumn: groupColumn,
-                numericColumns: numericColumns
+                ...config
             })
         });
 
-        // Convert the Flask response into a JavaScript object
+        // Convert the response into a JavaScript object
         const data = await response.json();
 
-        // Ignore the response if the selected dataset has changed
-        if (requestId !== datasetRequestId) {
+        // Ignore the response if the configuration has changed
+        if (requestId !== datasetRequestId ||
+            configVersion !== chartConfigVersion) {
             return;
         }
 
-        // Check whether the backend successfully generated the chart
+        // Check whether chart generation was successful
         if (!response.ok || !data.success) {
             throw new Error(
                 data.message || "Unable to generate chart."
             );
         }
 
-        // Display the chart using the data returned by Flask
+        // Display the generated chart
         renderChart(data);
 
-        // Inform the user that the chart was generated successfully
+        // Store the successfully generated configuration
+        generatedChartConfig = config;
+
+        // Display the Add to Dashboard button
+        saveButton.hidden = false;
+
+        // Allow the user to save the generated chart
+        saveButton.disabled = false;
+
+        // Display the success message
         status.textContent = "Chart generated successfully.";
 
     } catch (error) {
 
-        // Ignore errors from an outdated dataset request
-        if (requestId !== datasetRequestId) {
+        // Ignore errors from outdated requests
+        if (requestId !== datasetRequestId ||
+            configVersion !== chartConfigVersion) {
             return;
         }
 
-        // Display an error message if chart generation fails
+        // Display the error message
         status.textContent = error.message;
 
-        // Display additional error information in the browser console
+        // Display additional information in the browser console
         console.error("Chart generation failed:", error);
 
     } finally {
 
-        // Allow the user to generate another chart
+        // Allow another chart generation request
         chartGenerating = false;
 
-        // Recheck the current chart configuration
+        // Recheck the current configuration without invalidating the chart
         const previousStatus = status.textContent;
 
-        updateGenerateButton();
+        updateGenerateButton(false);
 
-        // Preserve the result message for the current request
-        if (requestId === datasetRequestId) {
+        // Preserve the generation result message
+        if (requestId === datasetRequestId &&
+            configVersion === chartConfigVersion) {
             status.textContent = previousStatus;
         }
     }
@@ -766,3 +829,105 @@ function renderChart(data) {
     });
 }
 
+// Save the generated chart to the dashboard
+async function saveChart() {
+
+    // Prevent saving without a generated chart
+    if (generatedChartConfig === null) {
+        return;
+    }
+
+    // Prevent multiple requests at the same time
+    if (chartSaving || chartGenerating) {
+        return;
+    }
+
+    // Retrieve the Add to Dashboard button
+    const saveButton = document.getElementById("saveChartButton");
+
+    // Retrieve the Generate Chart button
+    const generateButton = document.getElementById("generateChartButton");
+
+    // Retrieve the saving status message
+    const status = document.getElementById("saveChartStatus");
+
+    // Remember the configuration being saved
+    const config = generatedChartConfig;
+
+    // Record that a saving request is running
+    chartSaving = true;
+
+    // Disable both buttons while saving
+    saveButton.disabled = true;
+    generateButton.disabled = true;
+
+    // Inform the user that the chart is being saved
+    status.textContent = "Adding chart to dashboard...";
+
+    try {
+
+        // Send the generated chart configuration to Flask
+        const response = await fetch("/create-chart", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+                action: "save_chart",
+                ...config
+            })
+        });
+
+        // Convert the Flask response into a JavaScript object
+        const data = await response.json();
+
+        // Check whether the chart was successfully saved
+        if (!response.ok || !data.success) {
+            throw new Error(
+                data.message || "Unable to save chart."
+            );
+        }
+
+        // Check whether the user is still viewing the same chart
+        if (generatedChartConfig === config) {
+
+            // Clear the saved configuration to prevent saving it again
+            generatedChartConfig = null;
+
+            // Display the success message
+            status.textContent = data.message;
+
+            // Keep the save button disabled
+            saveButton.disabled = true;
+        }
+
+        // Display the saved figure ID in the browser console
+        console.log("Saved chart ID:", data.figure_id);
+
+    } catch (error) {
+
+        // Display the error if the configuration has not changed
+        if (generatedChartConfig === config) {
+
+            // Display the saving error
+            status.textContent = error.message;
+        }
+
+        // Display additional error information
+        console.error("Chart saving failed:", error);
+
+    } finally {
+
+        // Record that the saving request has finished
+        chartSaving = false;
+
+        // Allow another save attempt if the previous attempt failed
+        saveButton.disabled = generatedChartConfig === null;
+
+        // Recheck whether the Generate Chart button should be enabled
+        updateGenerateButton(false);
+    }
+}

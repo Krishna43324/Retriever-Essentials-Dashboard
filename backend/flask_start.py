@@ -282,7 +282,8 @@ def retrieveDataSet(user):
     dataset_name = data.get("datasetName")
 
     # Check whether the requested action is supported
-    if action not in ["get_columns", "generate_chart"]:
+    # Check whether the requested action is supported
+    if action not in ["get_columns", "generate_chart", "save_chart"]:
         return jsonify(
             success=False,
             message="Unknown chart action."
@@ -332,8 +333,8 @@ def retrieveDataSet(user):
                 numeric_columns=numeric_columns
             )
 
-        # ACTION 2: Generate chart data
-        elif action == "generate_chart":
+        # ACTION 2 and 3: Generate or save chart data
+        elif action in ["generate_chart", "save_chart"]:
 
             # Retrieve the chart name entered by the user
             chart_name = data.get("chartName")
@@ -360,6 +361,13 @@ def retrieveDataSet(user):
             # Remove unnecessary spaces from the chart name
             chart_name = chart_name.strip()
 
+            # Make sure the chart name fits in the database
+            if len(chart_name) > 255:
+                return jsonify(
+                    success=False,
+                    message="Chart name must be 255 characters or fewer."
+                ), 400
+
             # Check whether the selected chart type is supported
             if chart_type not in ["bar", "line", "pie"]:
                 return jsonify(
@@ -384,6 +392,14 @@ def retrieveDataSet(user):
                     success=False,
                     message="Invalid grouping column."
                 ), 400
+
+            # Make sure the grouping column fits in the database
+            if action == "save_chart" and group_column is not None:
+                if len(group_column) > 255:
+                    return jsonify(
+                        success=False,
+                        message="Grouping column must be 255 characters or fewer."
+                    ), 400
 
             # Check whether numerical columns were provided as a list
             if not isinstance(numeric_columns, list):
@@ -435,6 +451,43 @@ def retrieveDataSet(user):
                                 message="Pie charts cannot contain negative values."
                             ), 400
 
+            # Save the chart if the user selected Add to Dashboard
+            if action == "save_chart":
+
+                # Retrieve the department of the logged-in user
+                dep_id = session.get("dep_id")
+
+                # Use the default department if the user has no department
+                if dep_id is None:
+                    dep_id = database.get_department_id()
+
+                # Make sure a valid department is available
+                if dep_id is None:
+                    return jsonify(
+                        success=False,
+                        message="No department is available for this chart."
+                    ), 400
+
+                # Save the chart configuration and its dataset relationship
+                figure_id = database.save_chart(
+                    csv_id=record["csv_id"],
+                    dep_id=dep_id,
+                    created_by=user.user_id,
+                    chart_name=chart_name,
+                    chart_type=chart_type,
+                    aggregation=aggregation,
+                    group_column=group_column,
+                    numeric_columns=numeric_columns,
+                    visibility="shared"
+                )
+
+                # Return confirmation that the chart was saved
+                return jsonify(
+                    success=True,
+                    message="Chart added to dashboard successfully.",
+                    figure_id=figure_id
+                ), 201
+
             # Return the chart configuration and calculated data
             return jsonify(
                 success=True,
@@ -469,6 +522,140 @@ def retrieveDataSet(user):
             success=False,
             message=str(error)
         ), 400
+
+# Retrieve all saved charts for the main dashboard
+@app.route("/saved-charts", methods=["GET"])
+@api_login_required()
+def retrieveSavedCharts(user):
+
+    try:
+
+        # Retrieve all saved chart configurations from MySQL
+        saved_charts = database.get_saved_charts()
+
+        # Create a ChartGenerator object
+        chart_generator = ChartGenerator()
+
+        # Store the successfully generated charts
+        charts = []
+
+        # Store information about charts that could not be generated
+        failed_charts = []
+
+        # Go through every saved chart
+        for chart in saved_charts:
+
+            try:
+
+                # Generate the chart data using its saved configuration
+                chart_data = chart_generator.generate_chart_data(
+                    file_path=chart["file_path"],
+                    group_column=chart["group_column"],
+                    numeric_columns=chart["numeric_columns"],
+                    aggregation=chart["aggregation"]
+                )
+
+                # Prevent negative values in pie charts
+                if chart["chart_type"] == "pie":
+
+                    for dataset in chart_data["datasets"]:
+
+                        for value in dataset["data"]:
+
+                            if value is not None and value < 0:
+                                raise ValueError(
+                                    "Pie charts cannot contain negative values."
+                                )
+
+                # Store the chart information and calculated data
+                charts.append({
+                    "figure_id": chart["figure_id"],
+                    "chart_name": chart["chart_name"],
+                    "chart_type": chart["chart_type"],
+                    "dataset_name": chart["dataset_name"],
+                    "aggregation": chart["aggregation"],
+                    "group_column": chart["group_column"],
+                    "numeric_columns": chart["numeric_columns"],
+                    "labels": chart_data["labels"],
+                    "datasets": chart_data["datasets"]
+                })
+
+            # Handle errors affecting an individual chart
+            except (OSError, UnicodeError, csv.Error, ValueError):
+
+                # Record the error in the Flask application logs
+                app.logger.exception(
+                    "Could not generate saved chart %s",
+                    chart["figure_id"]
+                )
+
+                # Record which chart could not be generated
+                failed_charts.append({
+                    "figure_id": chart["figure_id"],
+                    "chart_name": chart["chart_name"],
+                    "message": "Could not generate this chart."
+                })
+
+        # Return the saved charts to the frontend
+        return jsonify(
+            success=True,
+            charts=charts,
+            failed_charts=failed_charts
+        ), 200
+
+    # Handle database errors
+    except Error:
+
+        # Record the database error
+        app.logger.exception("Could not retrieve saved charts")
+
+        # Return an error message to the frontend
+        return jsonify(
+            success=False,
+            message="Could not retrieve saved charts."
+        ), 500
+
+# Delete a saved chart from the dashboard
+@app.route("/delete-chart/<int:figure_id>", methods=["DELETE"])
+@api_login_required()
+def deleteChart(user, figure_id):
+
+    try:
+
+        # Check whether the figure ID is valid
+        if figure_id <= 0:
+            return jsonify(
+                success=False,
+                message="Invalid chart ID."
+            ), 400
+
+        # Delete the selected chart from the database
+        deleted = database.delete_chart(figure_id)
+
+        # Check whether the chart exists
+        if not deleted:
+            return jsonify(
+                success=False,
+                message="Chart not found."
+            ), 404
+
+        # Notify the frontend that the chart was deleted
+        return jsonify(
+            success=True,
+            message="Chart deleted successfully.",
+            figure_id=figure_id
+        ), 200
+
+    except Error:
+
+        # Record the database error
+        app.logger.exception("Could not delete chart %s", figure_id)
+
+        # Notify the frontend that deletion failed
+        return jsonify(
+            success=False,
+            message="Unable to delete chart."
+        ), 500
 
 @app.route("/datasets", methods=["GET"])
 @api_login_required()
