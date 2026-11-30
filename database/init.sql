@@ -5,63 +5,6 @@
 -- directory is initialized (mounted into /docker-entrypoint-initdb.d).
 -- Safe to re-run manually: every statement is idempotent.
 
-CREATE TABLE IF NOT EXISTS figures (
-    figure_id    INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    dep_id       INT UNSIGNED NOT NULL,
-    created_by   INT UNSIGNED NULL,
-
-    -- Name entered by the user when creating the chart
-    chart_name   VARCHAR(255) NOT NULL DEFAULT 'Untitled Chart',
-
-    -- Type of chart displayed on the dashboard
-    chart_type   ENUM('bar', 'line', 'scatter', 'pie', 'doughnut') NOT NULL,
-
-    -- Operation used to calculate the chart data
-    aggregation  ENUM('sum', 'average', 'count', 'min', 'max')
-                 NOT NULL DEFAULT 'count',
-
-    -- CSV column used to group the data
-    -- NULL means the data is not grouped
-    group_column VARCHAR(255) NULL,
-
-    -- List of numerical CSV columns selected by the user
-    numeric_columns JSON NOT NULL DEFAULT (JSON_ARRAY()),
-
-    -- Determine whether the chart is personal or shared
-    visibility   ENUM('personal', 'shared') NOT NULL DEFAULT 'personal',
-
-    -- Optional description of the chart
-    caption      VARCHAR(500) NULL,
-
-    -- Date and time when the chart was created
-    date_created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    -- Coordinates for the figure's position in the UI
-    location_x   INT NOT NULL DEFAULT 0,
-    location_y   INT NOT NULL DEFAULT 0,
-
-    -- Optional labels displayed on the chart axes
-    x_axis_label VARCHAR(255) NULL,
-    y_axis_label VARCHAR(255) NULL,
-
-    PRIMARY KEY (figure_id),
-
-    KEY idx_figures_department (dep_id),
-    KEY idx_figures_created_by (created_by),
-
-    CONSTRAINT fk_figures_department
-        FOREIGN KEY (dep_id)
-        REFERENCES departments (dep_id)
-        ON UPDATE CASCADE
-        ON DELETE RESTRICT,
-
-    CONSTRAINT fk_figures_creator
-        FOREIGN KEY (created_by)
-        REFERENCES users (user_id)
-        ON UPDATE CASCADE
-        ON DELETE SET NULL
-) ENGINE=InnoDB;
-
 -- NOTE: in MySQL, "--" only starts a comment when followed by a space.
 
 CREATE TABLE IF NOT EXISTS departments (
@@ -129,18 +72,44 @@ CREATE TABLE IF NOT EXISTS csv_files (
 CREATE TABLE IF NOT EXISTS figures (
     figure_id    INT UNSIGNED NOT NULL AUTO_INCREMENT,
     dep_id       INT UNSIGNED NOT NULL,
-    created_by   INT UNSIGNED NULL, -- NULL allowed so ON DELETE SET NULL works
+    created_by   INT UNSIGNED NULL,
+
+    -- Name entered by the user when creating the chart
+    chart_name   VARCHAR(255) NOT NULL DEFAULT 'Untitled Chart',
+
+    -- Type of chart displayed on the dashboard
     chart_type   ENUM('bar', 'line', 'scatter', 'pie', 'doughnut') NOT NULL,
+
+    -- Operation used to calculate the chart data
+    aggregation  ENUM('sum', 'average', 'count', 'min', 'max')
+                 NOT NULL DEFAULT 'count',
+
+    -- CSV column used to group the data
+    -- NULL means the data is not grouped
+    group_column VARCHAR(255) NULL,
+
+    -- List of numerical CSV columns selected by the user
+    numeric_columns JSON NOT NULL DEFAULT (JSON_ARRAY()),
+
+    -- Determine whether the chart is personal or shared
+    visibility   ENUM('personal', 'shared') NOT NULL DEFAULT 'personal',
+
+    -- Optional description of the chart
     caption      VARCHAR(500) NULL,
+
+    -- Date and time when the chart was created
     date_created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    -- Coordinates for the figure's position in the UI.
+    -- Coordinates for the figure's position in the UI
     location_x   INT NOT NULL DEFAULT 0,
     location_y   INT NOT NULL DEFAULT 0,
+
+    -- Optional labels displayed on the chart axes
     x_axis_label VARCHAR(255) NULL,
     y_axis_label VARCHAR(255) NULL,
 
     PRIMARY KEY (figure_id),
+
     KEY idx_figures_department (dep_id),
     KEY idx_figures_created_by (created_by),
 
