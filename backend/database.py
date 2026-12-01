@@ -1,4 +1,3 @@
-
 """MySQL connection helpers for the Retriever Essentials Dashboard.
  
 Configuration is read from environment variables so the same code works
@@ -188,6 +187,26 @@ def insert_csv_file(dataset_name: str, file_name: str, file_path: str,
 def delete_csv_file(csv_id: int) -> None:
     _run("DELETE FROM csv_files WHERE csv_id = %s", (csv_id,), commit=True)
 
+
+def get_user_by_id(user_id: int) -> Optional[dict]:
+    """Return one user's profile by id, or None. Never selects password_hash."""
+    return _run(
+        "SELECT user_id, username, email, role, dep_id, date_created "
+        "FROM users WHERE user_id = %s",
+        (user_id,),
+        fetch="one",
+    )
+
+
+def get_csv_by_id(csv_id: int) -> Optional[dict]:
+    """Return the stored metadata for one uploaded CSV by id, or None."""
+    return _run(
+        "SELECT csv_id, dataset_name, file_name, file_path, file_size_bytes, "
+        "row_count, upload_date, uploader_id, dep_id, shared "
+        "FROM csv_files WHERE csv_id = %s",
+        (csv_id,),
+        fetch="one",
+    )
 def save_chart(
     csv_id: int,
     dep_id: int,
