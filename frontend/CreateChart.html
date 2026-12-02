@@ -17,28 +17,165 @@
 
     <div class="form-card">
         <h1>Create a chart</h1>
-        <p class="form-lead">Pick a dataset, then choose which column to chart.</p>
-
+        <p class="form-lead">Pick a dataset, configure your chart, and add it to the dashboard.</p>
+        <!--
         <div class="form-note">
             <span aria-hidden="true">ⓘ</span>
             <div>Enter the exact name of a dataset you previously created. Only after you submit a valid
             name will you be able to select a column.</div>
         </div>
+        -->
 
         <div class="dataset">
             <div class="field">
-                <label for="datasetName">Dataset name</label>
-                <input type="text" id="datasetName" placeholder="e.g., Retrievers Essentials Department Student Impact Data" />
+                <label for="datasetName">Choose a dataset</label>
+                <select id="datasetName" required>
+                    <option value="" selected disabled>Loading datasets...</option>
+                </select>
+                <p id="datasetStatus" class="hint" role="status"></p>
             </div>
 
             <button class="btn btn-primary" onclick="retrieveData()">Submit Dataset Name</button>
 
-            <div class="field" style="margin-top:18px">
-                <label for="columnDropdown">Choose a column</label>
-                <select id="columnDropdown" name="selected_item">
-                    <option value="" disabled selected>Loading options...</option>
-                </select>
+            <!-- Allow the user to enter a name for the chart -->
+            <div class="field" id="chartNameField" style="margin-top:18px" hidden>
+
+                <label for="chartName">Chart name</label>
+
+                <input type="text"
+                    id="chartName"
+                    name="chart_name"
+                    placeholder="Enter a name for your chart"
+                    required>
+
             </div>
+
+            <!-- Allow the user to select how the data is calculated -->
+            <div class="field" id="aggregationField" style="margin-top:18px" hidden>
+
+                <label for="aggregation">Choose an aggregation method</label>
+
+                <select id="aggregation" name="aggregation">
+
+                    <option value="" disabled selected>Choose an aggregation method</option>
+
+                    <option value="sum">Sum</option>
+
+                    <option value="average">Average</option>
+
+                    <option value="count">Count records</option>
+
+                    <option value="min">Minimum</option>
+
+                    <option value="max">Maximum</option>
+
+                </select>
+
+            </div>
+
+            <!-- Allow the user to select how the data should be grouped -->
+            <div class="field" id="categoryField" style="margin-top:18px" hidden>
+
+                <label for="columnDropdown">Group data by (X-axis)</label>
+
+                <select id="columnDropdown" name="group_column">
+
+                    <option value="">No grouping - overall result</option>
+
+                </select>
+
+                <p class="hint">
+                    Select a column to group the data into categories.
+                </p>
+
+            </div>
+
+            <!-- Allow the user to select numerical columns -->
+            <div class="field" id="numericField" style="margin-top:18px" hidden>
+
+                <label for="numericDropdown">Numerical columns (Y-axis)</label>
+
+                <!-- Store all numerical column dropdowns -->
+                <div id="numericColumnsContainer">
+
+                    <!-- First numerical column -->
+                    <select id="numericDropdown"
+                            name="numeric_columns"
+                            class="numeric-column">
+
+                        <option value="" disabled selected>
+                            Choose a numerical column
+                        </option>
+
+                    </select>
+
+                </div>
+
+                <!-- Allow the user to add another numerical column -->
+                <button class="btn btn-ghost"
+                        id="addNumericColumnButton"
+                        type="button"
+                        style="margin-top:10px">
+
+                    + Add another numerical column
+
+                </button>
+
+            </div>
+
+            <!-- Allow the user to select the type of chart -->
+            <div class="field" id="chartTypeField" style="margin-top:18px" hidden>
+
+                <label for="chartType">Choose a chart type</label>
+
+                <select id="chartType" name="chart_type">
+
+                    <option value="bar">Bar chart</option>
+
+                    <option value="line">Line graph</option>
+
+                    <option value="pie">Pie chart</option>
+
+                </select>
+
+            </div>
+
+            <!-- Allow the user to generate the selected chart -->
+            <button class="btn btn-primary"
+                    id="generateChartButton"
+                    type="button"
+                    style="margin-top:18px"
+                    disabled>
+                Generate Chart
+            </button>
+
+            <!-- Display success or error messages -->
+            <p id="chartStatus" class="hint" role="status"></p>
+
+            <!-- Display the calculated sum -->
+            <div id="sumResult" hidden></div>
+
+            <!-- Container used to display the generated chart -->
+            <div id="chartContainer"
+                style="display: none; position: relative; width: 100%; height: 400px; margin-top: 20px;">
+
+                <!-- Canvas used by Chart.js -->
+                <canvas id="generatedChart"></canvas>
+
+            </div>
+
+            <!-- Allow the user to save the generated chart to the dashboard -->
+            <button class="btn btn-primary"
+                    id="saveChartButton"
+                    type="button"
+                    style="margin-top:18px"
+                    hidden
+                    disabled>Add to Dashboard
+            </button>
+
+<!-- Display the status of saving the chart -->
+<p id="saveChartStatus" class="hint" role="status"></p>
+
         </div>
 
         <div class="form-actions">
@@ -47,6 +184,11 @@
     </div>
 </div>
 
+<!-- Load Chart.js to display the generated charts -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+
+<!-- Load the Create Chart JavaScript functions -->
 <script src="js/createChart.js"></script>
+
 </body>
 </html>
