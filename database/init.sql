@@ -6,8 +6,6 @@
 -- Safe to re-run manually: every statement is idempotent.
 
 
-
-
 CREATE TABLE IF NOT EXISTS departments (
     dep_id       INT UNSIGNED NOT NULL AUTO_INCREMENT,
     dep_name     VARCHAR(100) NOT NULL,

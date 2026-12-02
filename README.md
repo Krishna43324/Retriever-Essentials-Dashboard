@@ -32,7 +32,7 @@ With Docker you do **not** install MySQL yourself: Compose starts its own MySQL 
 Useful commands:
  
 ```powershell
-docker compose up -d --build     # run in the background
+docker compose up -d --build     # run in the background or use "docker compose up -d"
 docker compose logs -f app       # follow the Flask logs
 docker compose down              # stop (data is kept)
 docker compose down -v           # stop AND wipe the database and uploads
