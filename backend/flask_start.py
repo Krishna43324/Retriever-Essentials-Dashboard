@@ -1,7 +1,9 @@
 import csv
+import logging
 import os
 import secrets
 from functools import wraps
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 import bcrypt
@@ -48,6 +50,41 @@ if not app.secret_key:
 
 # A valid bcrypt hash used to keep login timing similar for unknown usernames.
 _DUMMY_HASH = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt())
+
+
+def _setup_auth_logger() -> logging.Logger:
+    """Logger for login/logout events: console plus a rotating file."""
+    logger = logging.getLogger("auth")
+    if logger.handlers:
+        return logger  # already configured (e.g. module imported twice)
+
+    logger.setLevel(logging.INFO)
+    formatter = logging.Formatter("%(asctime)s %(levelname)s [auth] %(message)s")
+
+    console = logging.StreamHandler()
+    console.setFormatter(formatter)
+    logger.addHandler(console)
+
+    log_dir = Path(os.getenv("LOG_DIR", project_root / "logs"))
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            log_dir / "auth.log", maxBytes=1_000_000, backupCount=5, encoding="utf-8"
+        )
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+    except OSError:
+        logger.warning("Could not create log file in %s; logging to console only.", log_dir)
+
+    return logger
+
+
+auth_logger = _setup_auth_logger()
+
+
+def _client_ip() -> str:
+    """Address of the client making the current request."""
+    return request.remote_addr or "unknown"
 
 
 def init_database() -> None:
@@ -120,6 +157,8 @@ def login():
         row = database.get_user_by_username(username)
     except Error:
         app.logger.exception("Login lookup failed")
+        # %r quotes the username so newlines can't be used to forge log lines
+        auth_logger.error("Login error (database unavailable) for %r from %s", username, _client_ip())
         return render_template(
             "LoginPage.html", error="The database is unavailable. Try again shortly."
         ), 503
@@ -133,13 +172,26 @@ def login():
         session["username"] = row["username"]
         session["role"] = row["role"]
         session["dep_id"] = row["dep_id"]
+        auth_logger.info(
+            "Login success: user_id=%s username=%r role=%s from %s",
+            row["user_id"], row["username"], row["role"], _client_ip(),
+        )
         return redirect(url_for("dashboard"))
 
+    # The page shows one generic message; the log records the real reason.
+    # Passwords are never logged.
+    reason = "unknown username" if row is None else "wrong password"
+    auth_logger.warning("Login failed (%s) for %r from %s", reason, username, _client_ip())
     return render_template("LoginPage.html", error="Invalid username or password."), 401
 
 
 @app.route("/logout")
 def logout():
+    if "user_id" in session:
+        auth_logger.info(
+            "Logout: user_id=%s username=%r from %s",
+            session["user_id"], session.get("username"), _client_ip(),
+        )
     session.clear()
     return redirect(url_for("pushToLoginPage"))
 
@@ -675,3 +727,4 @@ if __name__ == "__main__":
         port=int(os.getenv("PORT", "5000")),
         debug=os.getenv("FLASK_DEBUG", "false").lower() == "true",
     )
+ 
