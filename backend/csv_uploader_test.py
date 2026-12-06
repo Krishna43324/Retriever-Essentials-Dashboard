@@ -469,5 +469,95 @@ class TestCSVUploader(unittest.TestCase):
 
 
 # Run the tests when this file is executed directly
+
+    # ==================================================
+    # Test upload status lookup
+    # ==================================================
+
+    def make_status_uploader(self, record):
+
+        # Fake database manager that returns the given record for any ID
+        class FakeDatabase:
+            def get_csv_by_id(self, csv_id):
+                return record
+
+        return CSVUploader(
+            self.validator,
+            self.folder_path / "uploads",
+            database_manager=FakeDatabase()
+        )
+
+    def test_status_without_database_manager(self):
+
+        # The plain uploader has no database, so status is unavailable
+        result = self.uploader.get_upload_status(1)
+
+        self.assertFalse(result["success"])
+        self.assertEqual(result["message"], "Upload status is not available yet.")
+
+    def test_status_of_existing_dataset(self):
+
+        # Save a real file so file_exists can be checked
+        saved = self.folder_path / "uploads" / "saved.csv"
+        saved.write_text("Month,Students_Served\nAugust,95\n")
+
+        from datetime import datetime
+        uploader = self.make_status_uploader({
+            "csv_id": 7,
+            "dataset_name": "Fall Pantry Visits",
+            "file_name": "visits.csv",
+            "file_path": str(saved),
+            "file_size_bytes": saved.stat().st_size,
+            "row_count": 1,
+            "upload_date": datetime(2026, 11, 24, 21, 35, 0),
+            "uploader_id": 2,
+        })
+
+        result = uploader.get_upload_status(7)
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["dataset_name"], "Fall Pantry Visits")
+        self.assertEqual(result["row_count"], 1)
+        self.assertEqual(result["uploaded_by"], 2)
+        self.assertEqual(result["upload_date"], "2026-11-24T21:35:00")
+        self.assertTrue(result["file_exists"])
+
+    def test_status_reports_missing_file_on_disk(self):
+
+        uploader = self.make_status_uploader({
+            "csv_id": 8,
+            "dataset_name": "Ghost",
+            "file_name": "ghost.csv",
+            "file_path": str(self.folder_path / "uploads" / "gone.csv"),
+            "file_size_bytes": 10,
+            "row_count": 1,
+            "upload_date": None,
+            "uploader_id": 2,
+        })
+
+        result = uploader.get_upload_status(8)
+
+        self.assertTrue(result["success"])
+        self.assertFalse(result["file_exists"])
+        self.assertIsNone(result["upload_date"])
+
+    def test_status_of_unknown_dataset(self):
+
+        uploader = self.make_status_uploader(None)
+        result = uploader.get_upload_status(999)
+
+        self.assertFalse(result["success"])
+        self.assertEqual(result["message"], "Dataset not found.")
+
+    def test_status_rejects_invalid_ids(self):
+
+        uploader = self.make_status_uploader(None)
+
+        for bad_id in (0, -1, None, "1", True):
+            result = uploader.get_upload_status(bad_id)
+            self.assertFalse(result["success"])
+            self.assertEqual(result["message"], "Invalid dataset ID.")
+
+
 if __name__ == "__main__":
     unittest.main()
