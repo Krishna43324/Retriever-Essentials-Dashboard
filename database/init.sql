@@ -5,6 +5,7 @@
 -- directory is initialized (mounted into /docker-entrypoint-initdb.d).
 -- Safe to re-run manually: every statement is idempotent.
 
+-- NOTE: in MySQL, "--" only starts a comment when followed by a space.
 
 CREATE TABLE IF NOT EXISTS departments (
     dep_id       INT UNSIGNED NOT NULL AUTO_INCREMENT,
