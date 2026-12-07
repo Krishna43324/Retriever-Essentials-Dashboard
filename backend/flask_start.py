@@ -720,6 +720,44 @@ def list_datasets(user):
 
     return jsonify(success=True, datasets=datasets)
 
+@app.route("/fetchAccounts", methods=["GET"])
+@api_login_required("can_manage_accounts")
+def fetchAvailableAccounts(user):
+    try:
+        accounts = database.get_all_users()
+    except Error:
+        app.logger.exception("Could not load accounts")
+        return jsonify(success=False, message="Could not load accounts."), 500
+
+    return jsonify(success=True, accounts=accounts)
+
+
+@app.route("/modifyAccount", methods=["POST"])
+@api_login_required("can_manage_accounts")
+def modifyAccount(user):
+    data = request.get_json(silent=True) or {}
+    account_id = data.get("user_id")
+    is_active = data.get("is_active")
+
+    if not isinstance(account_id, int) or isinstance(account_id, bool):
+        return jsonify(success=False, message="Choose a valid account."), 400
+    if not isinstance(is_active, bool):
+        return jsonify(success=False, message="Specify whether the account should be active."), 400
+    if account_id == user.user_id and not is_active:
+        return jsonify(success=False, message="You cannot deactivate your own account."), 400
+
+    try:
+        updated = database.set_user_active(account_id, is_active)
+    except Error:
+        app.logger.exception("Could not update account status")
+        return jsonify(success=False, message="Could not update account status."), 500
+
+    if not updated:
+        return jsonify(success=False, message="Account not found."), 404
+
+    status = "activated" if is_active else "deactivated"
+    return jsonify(success=True, message=f"Account {status}.")
+
 
 if __name__ == "__main__":
     app.run(

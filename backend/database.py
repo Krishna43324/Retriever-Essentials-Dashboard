@@ -413,3 +413,10 @@ def delete_chart(figure_id: int) -> bool:
         connection.close()
 
         
+def get_all_users() -> list[dict]:
+    """Return account details for the admin account-management page."""
+    return _run(
+        "SELECT user_id, username, role, is_active "
+        "FROM users ORDER BY username",
+        fetch="all",
+    )
