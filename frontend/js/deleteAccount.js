@@ -2,12 +2,17 @@ function returnToDashboard() {
     window.location.href = '/frontend/Student Data Dashboard.html';
 }
 
+let accounts = [];
+
 document.addEventListener("DOMContentLoaded", function () {
 
     // Load the available datasets
     fetchAvailableAccounts();
-
+    document.getElementById("accountName")
+        .addEventListener("change", showAccountStatus);
 });
+
+
 
 function fetchAvailableAccounts() {
     const dropdown = document.getElementById("accountName");
@@ -24,15 +29,14 @@ function fetchAvailableAccounts() {
             return data;
         })
         .then(data => {
+            accounts = data.accounts;
             dropdown.replaceChildren(new Option("Choose an account", ""));
 
-            data.accounts.forEach(account => {
-                dropdown.add(
-                    new Option(account.username, account.username)
-                );
+            accounts.forEach(account => {
+                dropdown.add(new Option(account.username, account.user_id));
             });
 
-            status.textContent = data.accounts.length
+            status.textContent = accounts.length
                 ? ""
                 : "No accounts have been created yet.";
         })
@@ -42,47 +46,103 @@ function fetchAvailableAccounts() {
         });
 }
 
-function modifyAccount(){
-    // Get the selected dataset name
-    const accountName = document.getElementById("accountName").value.trim();
+function showAccountStatus() {
+    const dropdown = document.getElementById("accountName");
+    const roleDropdown = document.getElementById("accountRole");
+    const status = document.getElementById("accountStatus");
+    const account = accounts.find(
+        account => String(account.user_id) === dropdown.value
+    );
 
-    // Get the dataset status message
+    if (!account) {
+        roleDropdown.value = "";
+        status.textContent = "";
+        return;
+    }
+
+    roleDropdown.value = account.role;
+    const active = Boolean(account.is_active);
+    status.textContent =
+        `This account is ${active ? "active" : "deactivated"} ` +
+        `with the ${account.role} role.`;
+}
+
+async function modifyAccount() {
+    const dropdown = document.getElementById("accountName");
+    const account = accounts.find(
+        account => String(account.user_id) === dropdown.value
+    );
     const status = document.getElementById("accountStatus");
 
-    // Check whether a dataset has been selected
-    if (!accountName) {
+    if (!account) {
         alert("Choose an account first.");
         return;
     }
 
-    // Send a request to the Flask backend
-    fetch("/modifyAccount", {
+    const nextIsActive = !Boolean(account.is_active);
 
-        method: "POST",
+    try {
+        const response = await fetch("/modifyAccount", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                user_id: account.user_id,
+                is_active: nextIsActive
+            })
+        });
 
-        headers: {
-            "Content-Type": "application/json"
-        },
+        const data = await response.json();
 
-        // Request the columns from the selected dataset
-        body: JSON.stringify({
-            accountName: accountName,
-            activateOrDeactivate: accountStatus
-        })
-    })
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || "Could not modify account.");
+        }
 
-        .then(async response => {
+        account.is_active = nextIsActive;
+        showAccountStatus();
+    } catch (error) {
+        status.textContent = error.message;
+        console.error("Could not modify account:", error);
+    }
+}
 
-            // Convert the response into JSON
-            const data = await response.json();
+async function modifyAccountRole() {
+    const dropdown = document.getElementById("accountName");
+    const roleDropdown = document.getElementById("accountRole");
+    const status = document.getElementById("accountStatus");
+    const account = accounts.find(
+        account => String(account.user_id) === dropdown.value
+    );
 
-            // Check whether the request was successful
-            if (!response.ok || !data.success) {
-                throw new Error(
-                    data.message || "Could not modify account."
-                );
-            }
+    if (!account) {
+        status.textContent = "Choose an account first.";
+        return;
+    }
 
-            return data;
-        })
+    if (!roleDropdown.value) {
+        status.textContent = "Choose a role.";
+        return;
+    }
+
+    try {
+        const response = await fetch("/modifyAccountRole", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                user_id: account.user_id,
+                role: roleDropdown.value
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || "Could not update account role.");
+        }
+
+        account.role = data.role;
+        showAccountStatus();
+    } catch (error) {
+        status.textContent = error.message;
+        console.error("Could not update account role:", error);
+    }
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Create Account</title>
+<title>Delete/Modify Account</title>
 <link rel="stylesheet" href="/frontend/style.css">
 </head>
 <body class="form-page">
@@ -47,12 +47,26 @@ Finally, the User Clicks Modify Account and modifies account.
             <!-- <p id="datasetStatus" class="hint" role="status"></p> -->
         </div>
 
+        <div class="form-actions">
+            <button class="btn btn-primary" onclick="modifyAccount()">Deactivate/Reactivate Account</button>
+        </div>
 
+
+        <div class="field">
+            <label for="accountRole">Change account role</label>
+            <select id="accountRole">
+                <option value="" selected disabled>Choose a role</option>
+                <option value="viewer">Viewer</option>
+                <option value="staff">Staff</option>
+                <option value="admin">Admin</option>
+            </select>
+        </div>
 
         <div class="form-actions">
-            <button class="btn btn-primary" onclick="modifyAccount()">Modify Account</button>
+            <button class="btn btn-primary" type="button" onclick="modifyAccountRole()"> Change Role </button>
             <button class="btn btn-ghost" onClick="returnToDashboard()" type="button" id="returnDashboard">← Return to Dashboard</button>
         </div>
+
     </div>
 </div>
 
@@ -66,7 +80,7 @@ Finally, the User Clicks Modify Account and modifies account.
             btn.textContent = show ? 'Hide' : 'Show';
             btn.setAttribute('aria-pressed', show);
         });
-    }); -->
-</script>
+    }); 
+</script>-->
 </body>
 </html>
