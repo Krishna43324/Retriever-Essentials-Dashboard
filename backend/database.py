@@ -119,7 +119,7 @@ def get_department_id(name: str = DEFAULT_DEPARTMENT) -> Optional[int]:
  
 def get_user_by_username(username: str) -> Optional[dict]:
     return _run(
-        "SELECT user_id, username, password_hash, role, dep_id "
+        "SELECT user_id, username, password_hash, role, dep_id, is_active "
         "FROM users WHERE username = %s",
         (username,),
         fetch="one",
@@ -413,3 +413,48 @@ def delete_chart(figure_id: int) -> bool:
         connection.close()
 
         
+def get_all_users() -> list[dict]:
+    """Return account details for the admin account-management page."""
+    return _run(
+        "SELECT user_id, username, role, is_active "
+        "FROM users ORDER BY username",
+        fetch="all",
+    )
+
+def set_user_active(user_id: int, is_active: bool) -> bool:
+    connection = get_db_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            "UPDATE users SET is_active = %s WHERE user_id = %s",
+            (is_active, user_id),
+        )
+        updated = cursor.rowcount > 0
+        connection.commit()
+        return updated
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        cursor.close()
+        connection.close()
+
+def set_user_role(user_id: int, role: str) -> bool:
+    connection = get_db_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            "UPDATE users SET role = %s WHERE user_id = %s",
+            (role, user_id),
+        )
+        updated = cursor.rowcount > 0
+        connection.commit()
+        return updated
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        cursor.close()
+        connection.close()

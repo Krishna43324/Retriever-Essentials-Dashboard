@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
     role          ENUM('viewer', 'staff', 'admin') NOT NULL DEFAULT 'viewer',
     dep_id        INT UNSIGNED NULL,
     date_created  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_active     BOOLEAN NOT NULL DEFAULT TRUE,
 
     PRIMARY KEY (user_id),
     UNIQUE KEY uq_users_username (username),
@@ -36,6 +37,9 @@ CREATE TABLE IF NOT EXISTS users (
         ON UPDATE CASCADE
         ON DELETE SET NULL
 ) ENGINE=InnoDB;
+
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE TABLE IF NOT EXISTS csv_files (
     csv_id          INT UNSIGNED NOT NULL AUTO_INCREMENT,

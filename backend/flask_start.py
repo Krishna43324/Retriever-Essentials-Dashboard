@@ -166,7 +166,7 @@ def login():
     stored_hash = row["password_hash"].encode("utf-8") if row else _DUMMY_HASH
     valid = bcrypt.checkpw(password.encode("utf-8"), stored_hash)
 
-    if row and valid:
+    if row and valid and row["is_active"]:
         session.clear()
         session["user_id"] = row["user_id"]
         session["username"] = row["username"]
@@ -720,6 +720,117 @@ def list_datasets(user):
 
     return jsonify(success=True, datasets=datasets)
 
+@app.route("/fetchAccounts", methods=["GET"])
+@api_login_required("can_manage_accounts")
+def fetchAvailableAccounts(user):
+    try:
+        accounts = database.get_all_users()
+    except Error:
+        app.logger.exception("Could not load accounts")
+        return jsonify(success=False, message="Could not load accounts."), 500
+
+    return jsonify(success=True, accounts=accounts)
+
+
+@app.route("/modifyAccount", methods=["POST"])
+@api_login_required("can_manage_accounts")
+def modifyAccount(user):
+    data = request.get_json(silent=True) or {}
+    account_id = data.get("user_id")
+    is_active = data.get("is_active")
+
+    if not isinstance(account_id, int) or isinstance(account_id, bool):
+        return jsonify(success=False, message="Choose a valid account."), 400
+    if not isinstance(is_active, bool):
+        return jsonify(success=False, message="Specify whether the account should be active."), 400
+    if account_id == user.user_id and not is_active:
+        return jsonify(success=False, message="You cannot deactivate your own account."), 400
+
+    protected_username = (os.getenv("ADMIN_USERNAME") or "admin").strip() or "admin"
+
+    try:
+        target_account = database.get_user_by_id(account_id)
+        if not target_account:
+            return jsonify(success=False, message="Account not found."), 404
+
+        if (
+            not is_active
+            and target_account["username"].casefold() == protected_username.casefold()
+        ):
+            return jsonify(
+                success=False,
+                message="The configured administrator account cannot be deactivated.",
+            ), 403
+
+        updated = database.set_user_active(account_id, is_active)
+    except Error:
+        app.logger.exception("Could not update account status")
+        return jsonify(success=False, message="Could not update account status."), 500
+
+    if not updated:
+        return jsonify(success=False, message="Account not found."), 404
+
+    status = "activated" if is_active else "deactivated"
+    return jsonify(success=True, message=f"Account {status}.")
+
+@app.route("/modifyAccountRole", methods=["POST"])
+@api_login_required("can_manage_accounts")
+def modifyAccountRole(user):
+    data = request.get_json(silent=True) or {}
+    account_id = data.get("user_id")
+    new_role = data.get("role")
+
+    if not isinstance(account_id, int) or isinstance(account_id, bool):
+        return jsonify(success=False, message="Choose a valid account."), 400
+    if not isinstance(new_role, str):
+        return jsonify(success=False, message="Choose a valid role."), 400
+
+    new_role = new_role.strip().lower()
+    if new_role not in User.VALID_ROLES:
+        return jsonify(success=False, message="Choose a valid role."), 400
+
+    if account_id == user.user_id and new_role != "admin":
+        return jsonify(
+            success=False,
+            message="You cannot demote your own account.",
+        ), 403
+
+    protected_username = (os.getenv("ADMIN_USERNAME") or "admin").strip() or "admin"
+
+    try:
+        target_account = database.get_user_by_id(account_id)
+        if not target_account:
+            return jsonify(success=False, message="Account not found."), 404
+
+        if (
+            target_account["username"].casefold() == protected_username.casefold()
+            and new_role != "admin"
+        ):
+            return jsonify(
+                success=False,
+                message="The configured administrator account cannot be demoted.",
+            ), 403
+
+        if target_account["role"] == new_role:
+            return jsonify(
+                success=True,
+                message="The account already has that role.",
+                role=new_role,
+            )
+
+        updated = database.set_user_role(account_id, new_role)
+    except Error:
+        app.logger.exception("Could not update account role")
+        return jsonify(success=False, message="Could not update account role."), 500
+
+    if not updated:
+        return jsonify(success=False, message="Account not found."), 404
+
+    return jsonify(
+        success=True,
+        message=f"Account role changed to {new_role}.",
+        role=new_role,
+    )
 
 if __name__ == "__main__":
     app.run(
