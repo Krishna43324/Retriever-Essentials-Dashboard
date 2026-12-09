@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>View Logs</title>
+<link rel="stylesheet" href="/frontend/style.css">
+</head>
+<body class="form-page">
+
+<div class="form-shell logs">
+    <div class="form-brand">
+        <img class="brand-logo" src="/frontend/images/umbc-logo.png" alt="University of Maryland, Baltimore County" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
+        <span class="brand-fallback" hidden>UMBC</span>
+        <span><strong>Retriever Essentials</strong><small>Administrator tools</small></span>
+    </div>
+
+    <div class="form-card">
+        <h1>Login activity logs</h1>
+        <p class="form-lead">Recent logins, failed login attempts, and logouts, newest first.</p>
+
+        <div class="log-filters">
+            <input type="text" id="logSearch" placeholder="Search (username, IP, ...)" autocomplete="off" />
+            <select id="logLevel" aria-label="Filter by level">
+                <option value="">All levels</option>
+                <option value="INFO">Info (logins/logouts)</option>
+                <option value="WARNING">Warning (failed logins)</option>
+                <option value="ERROR">Error</option>
+            </select>
+            <select id="logLimit" aria-label="Number of entries">
+                <option value="100">Last 100</option>
+                <option value="200" selected>Last 200</option>
+                <option value="500">Last 500</option>
+                <option value="1000">Last 1000</option>
+            </select>
+            <button class="btn btn-primary" type="button" id="logRefresh">Refresh</button>
+        </div>
+
+        <div class="log-table-wrap">
+            <table class="log-table">
+                <thead>
+                    <tr><th>Time</th><th>Level</th><th>Event</th></tr>
+                </thead>
+                <tbody id="logBody"></tbody>
+            </table>
+        </div>
+        <p class="log-status" id="logStatus" role="status"></p>
+
+        <div class="form-actions">
+            <button class="btn btn-ghost" onclick="returnToDashboard()" type="button">← Return to Dashboard</button>
+        </div>
+    </div>
+</div>
+
+<script src="js/viewLogs.js"></script>
+</body>
+</html>

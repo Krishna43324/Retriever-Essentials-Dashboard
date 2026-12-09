@@ -1,7 +1,9 @@
 import csv
 import logging
 import os
+import re
 import secrets
+from collections import deque
 from functools import wraps
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -52,6 +54,14 @@ if not app.secret_key:
 _DUMMY_HASH = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt())
 
 
+# Folder holding auth.log; shared by the logger and the admin log viewer.
+LOG_DIR = Path(os.getenv("LOG_DIR", project_root / "logs"))
+AUTH_LOG_FILE = LOG_DIR / "auth.log"
+
+# One log line looks like: 2026-12-06 19:48:30,801 INFO [auth] message
+_LOG_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+ (\w+) \[auth\] (.*)$")
+
+
 def _setup_auth_logger() -> logging.Logger:
     """Logger for login/logout events: console plus a rotating file."""
     logger = logging.getLogger("auth")
@@ -65,11 +75,11 @@ def _setup_auth_logger() -> logging.Logger:
     console.setFormatter(formatter)
     logger.addHandler(console)
 
-    log_dir = Path(os.getenv("LOG_DIR", project_root / "logs"))
+    log_dir = LOG_DIR
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
         file_handler = RotatingFileHandler(
-            log_dir / "auth.log", maxBytes=1_000_000, backupCount=5, encoding="utf-8"
+            AUTH_LOG_FILE, maxBytes=1_000_000, backupCount=5, encoding="utf-8"
         )
         file_handler.setFormatter(formatter)
         logger.addHandler(file_handler)
@@ -709,6 +719,56 @@ def deleteChart(user, figure_id):
             message="Unable to delete chart."
         ), 500
 
+@app.route("/auth-logs", methods=["GET"])
+@api_login_required("can_view_logs")
+def view_auth_logs(user):
+    """Admin only: return the most recent login/logout log entries (newest first)."""
+    level = (request.args.get("level") or "").upper()
+    search = (request.args.get("search") or "").strip().lower()
+    try:
+        limit = min(max(int(request.args.get("limit", 200)), 1), 1000)
+    except ValueError:
+        limit = 200
+
+    entries = []
+    # auth.log is the newest file; auth.log.1, .2, ... are older rotated files.
+    files = [AUTH_LOG_FILE] + [AUTH_LOG_FILE.with_name(f"auth.log.{n}") for n in range(1, 6)]
+    try:
+        for log_file in files:
+            if not log_file.exists():
+                continue
+            with open(log_file, encoding="utf-8", errors="replace") as handle:
+                lines = deque(handle, maxlen=5000)  # only keep the end of big files
+
+            file_entries = []
+            for line in lines:
+                line = line.rstrip("\n")
+                match = _LOG_LINE.match(line)
+                if match:
+                    file_entries.append(
+                        {"time": match.group(1), "level": match.group(2), "message": match.group(3)}
+                    )
+                elif file_entries:
+                    # A line that doesn't start a new entry continues the previous one
+                    file_entries[-1]["message"] += " " + line
+
+            for entry in reversed(file_entries):
+                if level and entry["level"] != level:
+                    continue
+                if search and search not in entry["message"].lower():
+                    continue
+                entries.append(entry)
+                if len(entries) >= limit:
+                    break
+            if len(entries) >= limit:
+                break
+    except OSError:
+        app.logger.exception("Could not read the auth log")
+        return jsonify(success=False, message="Could not read the log file."), 500
+
+    return jsonify(success=True, entries=entries)
+
+
 @app.route("/datasets", methods=["GET"])
 @api_login_required()
 def list_datasets(user):
@@ -838,4 +898,3 @@ if __name__ == "__main__":
         port=int(os.getenv("PORT", "5000")),
         debug=os.getenv("FLASK_DEBUG", "false").lower() == "true",
     )
- 
