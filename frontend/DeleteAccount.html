@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Delete/Modify Account</title>
+<link rel="stylesheet" href="/frontend/style.css">
+</head>
+<body class="form-page">
+
+<!-- 
+Intended Workflow:    
+Load list of accounts in a dropdown
+User clicks an account from the dropdown
+If the account is activated, text appears saying the account is activated, specifies the
+privilege level of the user, and instructs the user to click the 'Modify Account' button 
+in order to delete the account.
+If the account is disabled, text appears saying the account is disabled, specifies the
+privilege level of the user, and instructs the user to click the 'Modify Account' button
+in order to re-activate the account.
+Finally, the User Clicks Modify Account and modifies account.
+-->
+
+<div class="form-shell">
+    <div class="form-brand">
+        <img class="brand-logo" src="/frontend/images/umbc-logo.png" alt="University of Maryland, Baltimore County" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
+        <span class="brand-fallback" hidden>UMBC</span>
+        <span><strong>Retriever Essentials</strong><small>Administrator tools</small></span>
+    </div>
+
+    <div class="form-card">
+        <h1>Delete an account</h1>
+        <p class="form-lead">Specify an account that you want to disable/deactivate or reactivate.</p>
+
+        <div class="form-note">
+            <span aria-hidden="true">ⓘ</span>
+            <div>You are an administrator. Select an account in the dropdown that you want to deactivate or reactivate.
+            </div>
+        </div>
+
+        <div class="field">
+            <label for="accountName">Choose an account</label>
+            <select id="accountName" required>
+                <option value="" selected disabled>Loading accounts...</option>
+            </select>
+            <p id="accountStatus" class="hint" role="status" aria-live="polite"></p>
+            <!-- <p id="datasetStatus" class="hint" role="status"></p> -->
+        </div>
+
+        <div class="form-actions">
+            <button class="btn btn-primary" onclick="modifyAccount()">Deactivate/Reactivate Account</button>
+        </div>
+
+
+        <div class="field">
+            <label for="accountRole">Change account role</label>
+            <select id="accountRole">
+                <option value="" selected disabled>Choose a role</option>
+                <option value="viewer">Viewer</option>
+                <option value="staff">Staff</option>
+                <option value="admin">Admin</option>
+            </select>
+        </div>
+
+        <div class="form-actions">
+            <button class="btn btn-primary" type="button" onclick="modifyAccountRole()"> Change Role </button>
+            <button class="btn btn-ghost" onClick="returnToDashboard()" type="button" id="returnDashboard">← Return to Dashboard</button>
+        </div>
+
+    </div>
+</div>
+
+<script src="js/deleteAccount.js"></script>
+<!-- <script>
+    document.querySelectorAll('.password-toggle').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var input = document.getElementById(btn.getAttribute('aria-controls'));
+            var show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            btn.textContent = show ? 'Hide' : 'Show';
+            btn.setAttribute('aria-pressed', show);
+        });
+    }); 
+</script>-->
+</body>
+</html>
