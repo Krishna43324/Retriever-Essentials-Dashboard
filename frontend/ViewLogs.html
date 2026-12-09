@@ -20,6 +20,9 @@
         <p class="form-lead">Recent logins, failed login attempts, and logouts, newest first.</p>
 
         <div class="log-filters">
+            <select id="logSource" aria-label="Log file to view">
+                <option value="current" selected>Current server log</option>
+            </select>
             <input type="text" id="logSearch" placeholder="Search (username, IP, ...)" autocomplete="off" />
             <select id="logLevel" aria-label="Filter by level">
                 <option value="">All levels</option>
@@ -45,6 +48,14 @@
             </table>
         </div>
         <p class="log-status" id="logStatus" role="status"></p>
+
+        <div class="field log-upload">
+            <label for="logUpload">Upload a log file</label>
+            <input type="file" id="logUpload" accept=".log,.txt" />
+            <p class="hint">A .log or .txt file in the same format as the server log (max 10 MB). Once uploaded, pick it from the list above.</p>
+            <button class="btn btn-primary" type="button" id="logUploadBtn">Upload Log File</button>
+            <p class="log-status" id="uploadStatus" role="status"></p>
+        </div>
 
         <div class="form-actions">
             <button class="btn btn-ghost" onclick="returnToDashboard()" type="button">← Return to Dashboard</button>

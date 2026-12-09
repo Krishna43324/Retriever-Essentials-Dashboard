@@ -679,6 +679,7 @@ function triggerDeleteDataPage() { window.location.href = "/frontend/DeleteData.
 function triggerCreateAccountPage() { window.location.href = "/frontend/CreateAccount.html"; }
 function triggerCreateChartPage() { window.location.href = "/frontend/CreateChart.html"; }
 function triggerDeleteAccountPage() { window.location.href = "/frontend/DeleteAccount.html"; }
+function triggerViewLogsPage() { window.location.href = "/frontend/ViewLogs.html"; }
 
 /* ---------- Start --------------------------------------------------------- */
 document.getElementById("samplePill").hidden = !USING_SAMPLE_DATA;

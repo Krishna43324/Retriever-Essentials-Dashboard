@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 from collections import deque
+from datetime import datetime
 from functools import wraps
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -12,6 +13,7 @@ import bcrypt
 from dotenv import load_dotenv
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from mysql.connector import Error, IntegrityError
+from werkzeug.utils import secure_filename
 
 curr_file = Path(__file__).resolve()
 project_root = curr_file.parent.parent
@@ -57,6 +59,9 @@ _DUMMY_HASH = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt())
 # Folder holding auth.log; shared by the logger and the admin log viewer.
 LOG_DIR = Path(os.getenv("LOG_DIR", project_root / "logs"))
 AUTH_LOG_FILE = LOG_DIR / "auth.log"
+# Log files uploaded by an admin are kept apart from the live log.
+UPLOADED_LOG_DIR = LOG_DIR / "uploaded"
+ALLOWED_LOG_EXTENSIONS = {".log", ".txt"}
 
 # One log line looks like: 2026-12-06 19:48:30,801 INFO [auth] message
 _LOG_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+ (\w+) \[auth\] (.*)$")
@@ -190,7 +195,12 @@ def login():
 
     # The page shows one generic message; the log records the real reason.
     # Passwords are never logged.
-    reason = "unknown username" if row is None else "wrong password"
+    if row is None:
+        reason = "unknown username"
+    elif not valid:
+        reason = "wrong password"
+    else:
+        reason = "account deactivated"
     auth_logger.warning("Login failed (%s) for %r from %s", reason, username, _client_ip())
     return render_template("LoginPage.html", error="Invalid username or password."), 401
 
@@ -719,20 +729,48 @@ def deleteChart(user, figure_id):
             message="Unable to delete chart."
         ), 500
 
+def _parse_log_lines(lines):
+    """Turn raw log lines into entries, oldest first."""
+    entries = []
+    for line in lines:
+        line = line.rstrip("\n")
+        match = _LOG_LINE.match(line)
+        if match:
+            entries.append({"time": match.group(1), "level": match.group(2), "message": match.group(3)})
+        elif entries:
+            # A line that doesn't start a new entry continues the previous one
+            entries[-1]["message"] += " " + line
+    return entries
+
+
 @app.route("/auth-logs", methods=["GET"])
 @api_login_required("can_view_logs")
 def view_auth_logs(user):
-    """Admin only: return the most recent login/logout log entries (newest first)."""
+    """Admin only: return recent login/logout log entries (newest first).
+
+    ?source=current (default) reads the live log; ?source=<name> reads a file
+    that an admin uploaded earlier.
+    """
     level = (request.args.get("level") or "").upper()
     search = (request.args.get("search") or "").strip().lower()
+    source = request.args.get("source") or "current"
     try:
         limit = min(max(int(request.args.get("limit", 200)), 1), 1000)
     except ValueError:
         limit = 200
 
+    if source == "current":
+        # auth.log is the newest file; auth.log.1, .2, ... are older rotated files.
+        files = [AUTH_LOG_FILE] + [AUTH_LOG_FILE.with_name(f"auth.log.{n}") for n in range(1, 6)]
+    else:
+        # Only names that exist directly inside the uploaded folder are allowed,
+        # so a crafted source such as "../../etc/passwd" can't escape it.
+        candidate = UPLOADED_LOG_DIR / source
+        if source != Path(source).name or not candidate.is_file():
+            return jsonify(success=False, message="That log file was not found."), 404
+        files = [candidate]
+
     entries = []
-    # auth.log is the newest file; auth.log.1, .2, ... are older rotated files.
-    files = [AUTH_LOG_FILE] + [AUTH_LOG_FILE.with_name(f"auth.log.{n}") for n in range(1, 6)]
     try:
         for log_file in files:
             if not log_file.exists():
@@ -740,19 +778,7 @@ def view_auth_logs(user):
             with open(log_file, encoding="utf-8", errors="replace") as handle:
                 lines = deque(handle, maxlen=5000)  # only keep the end of big files
 
-            file_entries = []
-            for line in lines:
-                line = line.rstrip("\n")
-                match = _LOG_LINE.match(line)
-                if match:
-                    file_entries.append(
-                        {"time": match.group(1), "level": match.group(2), "message": match.group(3)}
-                    )
-                elif file_entries:
-                    # A line that doesn't start a new entry continues the previous one
-                    file_entries[-1]["message"] += " " + line
-
-            for entry in reversed(file_entries):
+            for entry in reversed(_parse_log_lines(lines)):
                 if level and entry["level"] != level:
                     continue
                 if search and search not in entry["message"].lower():
@@ -767,6 +793,66 @@ def view_auth_logs(user):
         return jsonify(success=False, message="Could not read the log file."), 500
 
     return jsonify(success=True, entries=entries)
+
+
+@app.route("/auth-log-files", methods=["GET"])
+@api_login_required("can_view_logs")
+def list_uploaded_logs(user):
+    """Admin only: list the log files that were uploaded earlier (newest first)."""
+    files = []
+    if UPLOADED_LOG_DIR.is_dir():
+        for path in UPLOADED_LOG_DIR.iterdir():
+            if path.is_file():
+                info = path.stat()
+                files.append({
+                    "name": path.name,
+                    "size": info.st_size,
+                    "uploaded": datetime.fromtimestamp(info.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                })
+    files.sort(key=lambda f: f["uploaded"], reverse=True)
+    return jsonify(success=True, files=files)
+
+
+@app.route("/upload-log", methods=["POST"])
+@api_login_required("can_upload_logs")
+def upload_log(user):
+    """Admin only: upload a .log/.txt file so it can be viewed on the logs page."""
+    uploaded_file = request.files.get("logUpload")
+    if uploaded_file is None or not uploaded_file.filename:
+        return jsonify(success=False, message="Choose a log file to upload."), 400
+
+    name = secure_filename(uploaded_file.filename)
+    if not name or Path(name).suffix.lower() not in ALLOWED_LOG_EXTENSIONS:
+        return jsonify(success=False, message="Only .log or .txt files can be uploaded."), 400
+
+    raw = uploaded_file.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return jsonify(success=False, message="The file must be UTF-8 text."), 400
+
+    # Refuse files that contain no recognisable login-log lines at all.
+    entry_count = len(_parse_log_lines(text.splitlines()))
+    if entry_count == 0:
+        return jsonify(
+            success=False,
+            message="That file doesn't look like a Retriever Essentials login log.",
+        ), 400
+
+    # A timestamp prefix keeps a new upload from overwriting an older one.
+    stored_name = f"{datetime.now():%Y%m%d-%H%M%S}_{name}"
+    try:
+        UPLOADED_LOG_DIR.mkdir(parents=True, exist_ok=True)
+        (UPLOADED_LOG_DIR / stored_name).write_bytes(raw)
+    except OSError:
+        app.logger.exception("Could not save the uploaded log file")
+        return jsonify(success=False, message="Could not save the log file."), 500
+
+    auth_logger.info(
+        "Log file uploaded: %r (%d entries) by user_id=%s username=%r from %s",
+        stored_name, entry_count, user.user_id, user.username, _client_ip(),
+    )
+    return jsonify(success=True, message="Log file uploaded.", name=stored_name, entries=entry_count)
 
 
 @app.route("/datasets", methods=["GET"])

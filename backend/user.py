@@ -38,6 +38,10 @@ class User:
         # Only admins can view the login activity logs
         return self.role == "admin"
 
+    def can_upload_logs(self):
+        # Only admins can upload log files
+        return self.role == "admin"
+
     def can_view_dashboard(self):
         # All valid roles can view the dashboard
         return self.role in self.VALID_ROLES
