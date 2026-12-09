@@ -749,3 +749,69 @@ body.dashboard-page {
     outline: 2px solid #dc2626;
     outline-offset: 2px;
 }
+
+/* ===== ADMIN LOG VIEWER ===== */
+.form-shell.logs {
+    max-width: 980px;
+}
+
+.log-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.log-filters input,
+.log-filters select {
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.log-filters input {
+    flex: 1 1 200px;
+}
+
+.log-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.log-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.log-table th,
+.log-table td {
+    padding: 8px 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+}
+
+.log-table td.log-time {
+    white-space: nowrap;
+    color: var(--muted);
+}
+
+.log-table td.log-message {
+    word-break: break-word;
+}
+
+.log-level {
+    font-weight: bold;
+}
+
+.log-level.INFO { color: var(--good); }
+.log-level.WARNING { color: var(--warn); }
+.log-level.ERROR { color: var(--bad); }
+
+.log-status {
+    margin: 10px 0 0;
+    color: var(--muted);
+}
