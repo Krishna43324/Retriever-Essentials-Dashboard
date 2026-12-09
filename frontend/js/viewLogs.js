@@ -7,6 +7,7 @@ function loadLogs() {
     const status = document.getElementById('logStatus');
 
     const params = new URLSearchParams({
+        source: document.getElementById('logSource').value,
         limit: document.getElementById('logLimit').value,
         level: document.getElementById('logLevel').value,
         search: document.getElementById('logSearch').value.trim()
@@ -55,11 +56,68 @@ function loadLogs() {
     });
 }
 
+// Fill the source dropdown with the files an admin uploaded earlier.
+function loadSources(selectName) {
+    const select = document.getElementById('logSource');
+
+    return fetch('/auth-log-files')
+    .then(response => response.json())
+    .then(data => {
+        if (!data.success) return;
+
+        // Keep the first option (the live log) and rebuild the rest
+        while (select.options.length > 1) select.remove(1);
+        data.files.forEach(file => {
+            const option = document.createElement('option');
+            option.value = file.name;
+            option.textContent = 'Uploaded: ' + file.name + ' (' + file.uploaded + ')';
+            select.appendChild(option);
+        });
+        if (selectName) select.value = selectName;
+    })
+    .catch(error => console.error('Error:', error));
+}
+
+function uploadLog() {
+    const status = document.getElementById('uploadStatus');
+    const file = document.getElementById('logUpload').files[0];
+
+    if (!file) {
+        status.textContent = 'Choose a log file first.';
+        return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+        status.textContent = 'That file is larger than 10 MB.';
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append('logUpload', file);
+    status.textContent = 'Uploading...';
+
+    fetch('/upload-log', { method: 'POST', body: formData })
+    .then(response => response.json())
+    .then(data => {
+        status.textContent = data.message;
+        if (!data.success) return;
+
+        document.getElementById('logUpload').value = '';
+        // Show the file that was just uploaded
+        return loadSources(data.name).then(loadLogs);
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        status.textContent = 'Could not upload the file. Please try again.';
+    });
+}
+
 document.getElementById('logRefresh').addEventListener('click', loadLogs);
+document.getElementById('logSource').addEventListener('change', loadLogs);
+document.getElementById('logUploadBtn').addEventListener('click', uploadLog);
 document.getElementById('logLevel').addEventListener('change', loadLogs);
 document.getElementById('logLimit').addEventListener('change', loadLogs);
 document.getElementById('logSearch').addEventListener('keydown', function (event) {
     if (event.key === 'Enter') loadLogs();
 });
 
-loadLogs();
+loadSources().then(loadLogs);
