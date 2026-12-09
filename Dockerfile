@@ -14,7 +14,7 @@ COPY frontend ./frontend
 
 # Run as a non-root user; uploads/ is the volume-mounted upload directory.
 RUN useradd --create-home --uid 1000 appuser \
-    && mkdir -p /app/uploads \
+    && mkdir -p /app/uploads /app/logs \
     && chown -R appuser:appuser /app
 USER appuser
 
