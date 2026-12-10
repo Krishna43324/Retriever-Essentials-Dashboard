@@ -59,13 +59,17 @@ _DUMMY_HASH = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt())
 # Folder holding auth.log; shared by the logger and the admin log viewer.
 LOG_DIR = Path(os.getenv("LOG_DIR", project_root / "logs"))
 AUTH_LOG_FILE = LOG_DIR / "auth.log"
+# File used to store dataset upload and deletion history
+DATASET_LOG_FILE = LOG_DIR / "dataset.log"
 # Log files uploaded by an admin are kept apart from the live log.
 UPLOADED_LOG_DIR = LOG_DIR / "uploaded"
 ALLOWED_LOG_EXTENSIONS = {".log", ".txt"}
 
-# One log line looks like: 2026-12-06 19:48:30,801 INFO [auth] message
-_LOG_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+ (\w+) \[auth\] (.*)$")
-
+# Recognize both authentication and dataset log formats
+_LOG_LINE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),"
+    r"\d+ (\w+) \[(?:auth|dataset)\] (.*)$"
+)
 
 def _setup_auth_logger() -> logging.Logger:
     """Logger for login/logout events: console plus a rotating file."""
@@ -95,6 +99,63 @@ def _setup_auth_logger() -> logging.Logger:
 
 
 auth_logger = _setup_auth_logger()
+
+def _setup_dataset_logger() -> logging.Logger:
+    """Logger for dataset upload and deletion events."""
+
+    # Create a separate logger for dataset activities
+    logger = logging.getLogger("dataset")
+
+    # Prevent duplicate handlers if the module is imported again
+    if logger.handlers:
+        return logger
+
+    # Record INFO, WARNING, and ERROR messages
+    logger.setLevel(logging.INFO)
+
+    # Prevent duplicate messages from the root logger
+    logger.propagate = False
+
+    # Define the format used for each log entry
+    formatter = logging.Formatter(
+        "%(asctime)s %(levelname)s [dataset] %(message)s"
+    )
+
+    # Allow dataset logs to appear in the Docker console
+    console = logging.StreamHandler()
+    console.setFormatter(formatter)
+    logger.addHandler(console)
+
+    try:
+        # Create the log directory if it does not exist
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+        # Store dataset logs in a separate rotating file
+        file_handler = RotatingFileHandler(
+            DATASET_LOG_FILE,
+            maxBytes=1_000_000,
+            backupCount=5,
+            encoding="utf-8"
+        )
+
+        # Apply the log format to the file handler
+        file_handler.setFormatter(formatter)
+
+        # Connect the file handler to the dataset logger
+        logger.addHandler(file_handler)
+
+    except OSError:
+        # Continue logging to the console if the file cannot be created
+        logger.warning(
+            "Could not create dataset log file. "
+            "Logging to console only."
+        )
+
+    # Return the configured dataset logger
+    return logger
+
+# Initialize the dataset logger when Flask starts
+dataset_logger = _setup_dataset_logger()
 
 
 def _client_ip() -> str:
@@ -274,7 +335,22 @@ def upload_file(user):
         app.logger.exception("Upload failed: database error")
         return jsonify(success=False, message="Database error while saving the upload."), 500
 
+    
+    # Record the successful dataset upload
+    dataset_logger.info(
+        "Dataset uploaded: dataset=%r filename=%r "
+        "by user_id=%s username=%r role=%s",
+        dataset_name,
+        original_name,
+        user.user_id,
+        user.username,
+        user.role
+    )
+
+    # Include the dataset name in the response
     result["dataset_name"] = dataset_name
+
+    # Return the successful upload response
     return jsonify(result)
 
 
@@ -329,8 +405,27 @@ def deleteData(user):
         app.logger.exception("Delete failed")
         return jsonify(success=False, message="Database error while deleting the dataset."), 500
 
+    # Remove the CSV file from storage
     Path(record["file_path"]).unlink(missing_ok=True)
-    return jsonify(success=True, message=f"Dataset '{dataset_name}' deleted.")
+
+    # Record the successful dataset deletion
+    dataset_logger.info(
+        "Dataset deleted: dataset=%r dataset_id=%s "
+        "original_uploader_id=%s "
+        "by user_id=%s username=%r role=%s",
+        dataset_name,
+        record["csv_id"],
+        record["uploader_id"],
+        user.user_id,
+        user.username,
+        user.role
+    )
+
+    # Return the successful deletion response
+    return jsonify(
+        success=True,
+        message=f"Dataset '{dataset_name}' deleted."
+    )
 
 
 @app.route("/create-chart", methods=["POST"])
@@ -759,15 +854,33 @@ def view_auth_logs(user):
     except ValueError:
         limit = 200
 
+
+    # Retrieve the current authentication log
     if source == "current":
-        # auth.log is the newest file; auth.log.1, .2, ... are older rotated files.
-        files = [AUTH_LOG_FILE] + [AUTH_LOG_FILE.with_name(f"auth.log.{n}") for n in range(1, 6)]
+        files = [AUTH_LOG_FILE] + [
+            AUTH_LOG_FILE.with_name(f"auth.log.{n}")
+            for n in range(1, 6)
+        ]
+
+    # Retrieve the dataset upload and deletion logs
+    elif source == "dataset":
+        files = [DATASET_LOG_FILE] + [
+            DATASET_LOG_FILE.with_name(f"dataset.log.{n}")
+            for n in range(1, 6)
+        ]
+
+    # Retrieve a previously uploaded log file
     else:
-        # Only names that exist directly inside the uploaded folder are allowed,
-        # so a crafted source such as "../../etc/passwd" can't escape it.
+        
         candidate = UPLOADED_LOG_DIR / source
+
+        # Prevent access to files outside the uploaded log directory
         if source != Path(source).name or not candidate.is_file():
-            return jsonify(success=False, message="That log file was not found."), 404
+            return jsonify(
+                success=False,
+                message="That log file was not found."
+            ), 404
+
         files = [candidate]
 
     entries = []

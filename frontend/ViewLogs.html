@@ -16,18 +16,28 @@
     </div>
 
     <div class="form-card">
-        <h1>Login activity logs</h1>
-        <p class="form-lead">Recent logins, failed login attempts, and logouts, newest first.</p>
+        <h1>Activity Logs</h1>
+        <p class="form-lead">
+            View authentication and dataset upload and deletion
+            history, newest first.
+        </p>
 
         <div class="log-filters">
             <select id="logSource" aria-label="Log file to view">
-                <option value="current" selected>Current server log</option>
+                <!-- Existing authentication log -->
+                <option value="current" selected>
+                    Current server log
+                </option>
+                <!-- New dataset activity log -->
+                <option value="dataset">
+                    Dataset Upload Log
+                </option>
             </select>
-            <input type="text" id="logSearch" placeholder="Search (username, IP, ...)" autocomplete="off" />
+            <input type="text" id="logSearch" placeholder="Search (username, dataset, IP, ...)">
             <select id="logLevel" aria-label="Filter by level">
                 <option value="">All levels</option>
-                <option value="INFO">Info (logins/logouts)</option>
-                <option value="WARNING">Warning (failed logins)</option>
+                <option value="INFO">Info</option>
+                <option value="WARNING">Warning</option>
                 <option value="ERROR">Error</option>
             </select>
             <select id="logLimit" aria-label="Number of entries">
