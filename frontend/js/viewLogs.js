@@ -57,23 +57,54 @@ function loadLogs() {
 }
 
 // Fill the source dropdown with the files an admin uploaded earlier.
+
 function loadSources(selectName) {
+
+    // Retrieve the existing log source dropdown
     const select = document.getElementById('logSource');
 
+    // Remember the currently selected log source
+    const previousSource = select.value;
+
+    // Retrieve previously uploaded log files
     return fetch('/auth-log-files')
     .then(response => response.json())
     .then(data => {
+
+        // Stop if the request was unsuccessful
         if (!data.success) return;
 
-        // Keep the first option (the live log) and rebuild the rest
-        while (select.options.length > 1) select.remove(1);
+        // Preserve the two built-in log options:
+        // Current server log and Dataset Upload Log
+        while (select.options.length > 2) {
+            select.remove(2);
+        }
+
+        // Add previously uploaded log files to the dropdown
         data.files.forEach(file => {
+
+            // Create a new dropdown option
             const option = document.createElement('option');
+
+            // Store the uploaded log filename
             option.value = file.name;
-            option.textContent = 'Uploaded: ' + file.name + ' (' + file.uploaded + ')';
+
+            // Display the filename and upload date
+            option.textContent =
+                'Uploaded: ' + file.name +
+                ' (' + file.uploaded + ')';
+
+            // Add the option to the dropdown
             select.appendChild(option);
         });
-        if (selectName) select.value = selectName;
+
+        // Restore the selected source or select a newly uploaded log
+        select.value = selectName || previousSource;
+
+        // Return to the server log if the source no longer exists
+        if (select.selectedIndex === -1) {
+            select.value = 'current';
+        }
     })
     .catch(error => console.error('Error:', error));
 }
