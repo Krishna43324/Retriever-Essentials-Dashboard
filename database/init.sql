@@ -4,6 +4,7 @@
 -- Executed automatically by the MySQL Docker image the first time its data
 -- directory is initialized (mounted into /docker-entrypoint-initdb.d).
 -- Safe to re-run manually: every statement is idempotent.
+-- (MySQL does not support "ADD COLUMN IF NOT EXISTS"; that is MariaDB-only.)
 
 -- NOTE: in MySQL, "--" only starts a comment when followed by a space.
 
@@ -37,9 +38,6 @@ CREATE TABLE IF NOT EXISTS users (
         ON UPDATE CASCADE
         ON DELETE SET NULL
 ) ENGINE=InnoDB;
-
-ALTER TABLE users
-    ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE TABLE IF NOT EXISTS csv_files (
     csv_id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
